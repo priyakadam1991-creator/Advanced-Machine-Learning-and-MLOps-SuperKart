@@ -1,0 +1,63 @@
+name: SuperKart MLOps CI Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  data-validation-and-preparation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Validate dataset
+        run: python src/validate_data.py
+      - name: Prepare train and test splits
+        run: python src/prepare_data.py
+      - name: Upload train and test splits as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sales-train-test-data
+          path: |
+            artifacts/train.csv
+            artifacts/test.csv
+
+  model-training-and-registration:
+    needs: data-validation-and-preparation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Download train and test workflow artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sales-train-test-data
+          path: artifacts
+      - name: Train, tune and evaluate model
+        run: python src/train_model.py
+      - name: Commit trained model and experiment results
+        if: github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add models/best_model.pkl artifacts/experiment_results.json
+          git diff --cached --quiet || git commit -m "Update trained sales prediction model"
+          git push
